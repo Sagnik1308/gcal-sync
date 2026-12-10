@@ -9,9 +9,25 @@ FastAPI backend that keeps a PostgreSQL database and Google Calendar in sync bot
 - Google Calendar API v3 over `httpx.AsyncClient` + OAuth 2.0
 - Docker / Docker Compose, `pytest`
 
+## Google Calendar OAuth Setup
+
+Before running the app, create OAuth 2.0 credentials in Google Cloud:
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
+2. Go to **APIs & Services -> Library**, search for **Google Calendar API**, and enable it.
+3. Go to **Google Auth Platform -> Overview / OAuth consent screen**, choose **External**, fill in an app name and email, and add your Google account under **Audience -> Test users**.
+4. Under **Data Access / Scopes**, include:
+   - `https://www.googleapis.com/auth/calendar`
+   - `https://www.googleapis.com/auth/userinfo.email`
+5. Go to **Clients -> Create client**, pick **Web application**, and add this Authorized redirect URI:
+   ```text
+   http://localhost:8000/auth/google/callback
+   ```
+6. Copy the generated Client ID and Client Secret for the next step.
+
 ## Quick Start (Docker Compose)
 
-1. Copy the sample env file and add your Google OAuth credentials (see Google OAuth Setup below):
+1. Copy the sample env file and fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (by default `GOOGLE_CALENDAR_ID=primary` uses your main calendar):
 
    ```bash
    cp .env.example .env
@@ -41,32 +57,17 @@ FastAPI backend that keeps a PostgreSQL database and Google Calendar in sync bot
 
    (Visiting `http://localhost:8000/` also redirects straight to `/docs`.)
 
-## Running Locally (Without the App Container)
+## Running Locally (Alternative to Docker App)
 
-Docker Compose maps PostgreSQL to host port `5433` (to avoid clashing with any local Postgres on `5432`).
+If you prefer running Uvicorn directly on your machine instead of the `app` container, start only Postgres from Docker Compose (mapped to host port `5433` so it won't clash with a local Postgres on `5432`) and reuse the `.env` file you created above:
 
 ```bash
 docker compose up -d db
 uv venv && source .venv/bin/activate
 uv pip install -e ".[dev]"
-cp .env.example .env
 alembic upgrade head
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
-
-## Google Calendar OAuth Setup
-
-1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
-2. Go to **APIs & Services -> Library**, search for **Google Calendar API**, and enable it.
-3. Go to **Google Auth Platform -> Overview / OAuth consent screen**, choose **External**, fill in an app name and email, and add your Google account under **Audience -> Test users**.
-4. Under **Data Access / Scopes**, include:
-   - `https://www.googleapis.com/auth/calendar`
-   - `https://www.googleapis.com/auth/userinfo.email`
-5. Go to **Clients -> Create client**, pick **Web application**, and add this Authorized redirect URI:
-   ```text
-   http://localhost:8000/auth/google/callback
-   ```
-6. Copy the generated Client ID and Client Secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. By default `GOOGLE_CALENDAR_ID=primary` uses your main calendar.
 
 ## API Endpoints
 
@@ -106,6 +107,8 @@ curl -X POST http://localhost:8000/events \
     }
   }'
 ```
+
+To verify two-way sync right away, rename the series in Google Calendar, wait ~30 seconds for the next poll, and call `GET /events/{id}` with the `id` from the create response. You should see the updated title returned from PostgreSQL.
 
 ## How Two-Way Sync Works
 
