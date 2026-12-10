@@ -56,11 +56,10 @@ class EventService:
         idempotency_key: str | None = None,
     ) -> EventResponse:
         connection = await self._get_active_connection(db)
-        derived_google_id: str | None = None
 
         if idempotency_key:
-            derived_google_id = derive_google_event_id(idempotency_key)
-            existing = await self._get_by_google_id(db, connection.id, derived_google_id)
+            google_event_id = derive_google_event_id(idempotency_key)
+            existing = await self._get_by_google_id(db, connection.id, google_event_id)
             if existing is not None and not existing.is_deleted:
                 logger.info(
                     "Idempotent replay for key=%s returning existing event %s",
@@ -68,9 +67,13 @@ class EventService:
                     existing.id,
                 )
                 return event_to_response(existing)
+        else:
+            # Always assign a stable Google-compatible ID per create request so internal
+            # HTTP retries after a lost response cannot create duplicate meetings in Google.
+            google_event_id = derive_google_event_id(str(uuid.uuid4()))
 
         access_token = await self._oauth.ensure_valid_access_token(db, connection)
-        payload = self._build_create_payload(data, derived_google_id)
+        payload = self._build_create_payload(data, google_event_id)
 
         try:
             google_event = await self._gcal.create_event(
@@ -79,16 +82,15 @@ class EventService:
                 payload=payload,
             )
         except GoogleEventAlreadyExistsError:
-            # Recover cleanly from an earlier uncertain create (e.g. timeout after Google wrote).
-            assert derived_google_id is not None
+            # Recover cleanly from an uncertain create (caller retry or internal HTTP retry).
             logger.info(
-                "Google returned 409 for derived id=%s; fetching existing event to reconcile",
-                derived_google_id,
+                "Google returned 409 for event id=%s; fetching existing event to reconcile",
+                google_event_id,
             )
             google_event = await self._gcal.get_event(
                 access_token=access_token,
                 calendar_id=connection.calendar_id,
-                google_event_id=derived_google_id,
+                google_event_id=google_event_id,
             )
 
         event = await self._upsert_from_google(

@@ -224,3 +224,37 @@ async def test_webhook_verifies_token_and_triggers_incremental_sync(
     assert accepted is True
     await db_session.refresh(connection)
     assert connection.sync_token == "tok-2"
+
+
+@pytest.mark.asyncio
+async def test_sync_preserves_raw_recurrence_when_rrule_exceeds_local_bounds(
+    db_session: AsyncSession,
+    connection: CalendarConnection,
+    sync_service: SyncService,
+    mocked_google,
+):
+    mocked_google.get(GCAL_LIST_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "items": [
+                    _sample_google_event(
+                        "evt_large_count",
+                        summary="Long Running Series",
+                        recurrence=["RRULE:FREQ=DAILY;COUNT=1200"],
+                    )
+                ],
+                "nextSyncToken": "tok-large",
+            },
+        )
+    )
+
+    stats = await sync_service.sync_connection(db_session, connection)
+    assert stats == {"created": 1, "updated": 0, "deleted": 0, "skipped": 0}
+    assert connection.sync_token == "tok-large"
+
+    evt = (
+        await db_session.execute(select(Event).where(Event.google_event_id == "evt_large_count"))
+    ).scalar_one()
+    assert evt.recurrence_config is None
+    assert evt.raw_recurrence == ["RRULE:FREQ=DAILY;COUNT=1200"]

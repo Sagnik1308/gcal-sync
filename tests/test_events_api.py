@@ -303,3 +303,43 @@ async def test_google_api_failure_returns_502_without_saving_local_row(
 
     rows = (await db_session.execute(select(Event))).scalars().all()
     assert len(rows) == 0
+
+
+@pytest.mark.asyncio
+async def test_create_without_idempotency_key_sends_stable_google_id(
+    api_client: httpx.AsyncClient,
+    connection: CalendarConnection,
+    mocked_google,
+):
+    captured_ids: list[str] = []
+
+    def handle_create(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert "id" in body
+        captured_ids.append(body["id"])
+        return httpx.Response(
+            200,
+            json={
+                "id": body["id"],
+                "etag": '"etag-auto-id"',
+                "status": "confirmed",
+                "summary": body["summary"],
+                "start": body["start"],
+                "end": body["end"],
+            },
+        )
+
+    mocked_google.post(GCAL_EVENTS_URL).mock(side_effect=handle_create)
+
+    resp = await api_client.post(
+        "/events",
+        json={
+            "title": "Auto-ID Meeting",
+            "start_time": "2026-12-16T10:00:00Z",
+            "end_time": "2026-12-16T11:00:00Z",
+            "timezone": "UTC",
+        },
+    )
+    assert resp.status_code == 201
+    assert len(captured_ids) == 1
+    assert resp.json()["google_event_id"] == captured_ids[0]

@@ -95,8 +95,8 @@ curl -X POST http://localhost:8000/events \
   -d '{
     "title": "Team Standup",
     "description": "Weekly sync",
-    "start_time": "2026-12-10T10:00:00+05:30",
-    "end_time": "2026-12-10T10:30:00+05:30",
+    "start_time": "2026-12-14T10:00:00+05:30",
+    "end_time": "2026-12-14T10:30:00+05:30",
     "timezone": "Asia/Kolkata",
     "location": "Google Meet",
     "recurrence": {

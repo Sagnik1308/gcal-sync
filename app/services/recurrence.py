@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.schemas.event import RecurrenceConfig
 
 SUPPORTED_FREQUENCIES = {"DAILY", "WEEKLY", "MONTHLY"}
@@ -98,13 +100,18 @@ def parse_google_recurrence(raw_recurrence: list[str] | None) -> dict[str, Any] 
         if days:
             by_day = days
 
-    config = RecurrenceConfig(
-        frequency=freq,  # type: ignore[arg-type]
-        interval=interval,
-        count=count,
-        until=until,
-        by_day=by_day,  # type: ignore[arg-type]
-    )
+    try:
+        config = RecurrenceConfig(
+            frequency=freq,  # type: ignore[arg-type]
+            interval=interval,
+            count=count,
+            until=until,
+            by_day=by_day,  # type: ignore[arg-type]
+        )
+    except ValidationError:
+        # Preserve raw_recurrence on the Event row without blocking sync on rules
+        # that exceed local API input bounds (e.g. COUNT > 1000 created in Google Calendar).
+        return None
     return config.model_dump(mode="json")
 
 

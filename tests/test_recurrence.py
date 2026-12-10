@@ -66,3 +66,8 @@ def test_preserve_exdate_when_rebuilding_recurrence():
 
 def test_parse_google_recurrence_ignores_unsupported_yearly_gracefully():
     assert parse_google_recurrence(["RRULE:FREQ=YEARLY;INTERVAL=1"]) is None
+
+
+def test_parse_google_recurrence_handles_out_of_range_count_gracefully():
+    assert parse_google_recurrence(["RRULE:FREQ=DAILY;COUNT=1200"]) is None
+    assert parse_google_recurrence(["RRULE:FREQ=DAILY;INTERVAL=500"]) is None
